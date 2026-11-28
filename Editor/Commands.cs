@@ -44,6 +44,8 @@ namespace DarkSwordsman.AgentBridge
             ["save"] = Save,
             ["open"] = Open,
             ["play"] = Play,
+            // replaced by Editor/TestCommand/ when com.unity.test-framework is installed
+            ["test"] = a => throw new ArgumentException("test needs the Test Framework package (com.unity.test-framework 1.1.3 or newer)"),
         };
 
         private static readonly HashSet<string> NoiseProps = new HashSet<string>

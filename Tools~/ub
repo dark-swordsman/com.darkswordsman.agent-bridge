@@ -9,7 +9,8 @@ Requests go to <project>/Temp/AgentBridge/in/, answers come back from .../out/<i
 The full answer always stays on disk; only a preview of --max characters (default 6000) is printed.
 Reads: ping, find, hierarchy, props, material, mesh, overrides, select, refresh.
 Writes: set, setmat, create, delete, duplicate, reparent, addcomp, rmcomp, apply, revert, menu, save, open, play.
-A bare word after the command becomes action= (`ub play enter`). `menu` waits up to 600 s by default
+Tests: test (edit mode, needs com.unity.test-framework).
+A bare word after the command becomes action= (`ub play enter`). `menu` and `test` wait up to 600 s by default
 (menu items like test builds block Unity). See README.md.
 """
 import json
@@ -109,7 +110,7 @@ def logs_text(project, pattern=None, everything=False, stack=False, raw=False):
 
 def request(project, cmd, pairs, timeout=None):
     """Send one command to Unity. Returns (exit code, text, path of the full answer or None)."""
-    timeout = float(timeout or (600 if cmd == "menu" else 30))
+    timeout = float(timeout or (600 if cmd in ("menu", "test") else 30))
     for k, v in pairs:
         if "\n" in k or "\n" in v or "=" in k:
             return 2, f"ub: bad argument {k!r}: keys can't contain '=' and nothing can contain newlines", None
@@ -148,6 +149,7 @@ MCP_TOOLS = [
             "Run an Agent Bridge command in the open Unity editor and get a short plain-text answer. "
             "Reads: ping, find, hierarchy, props, material, mesh, overrides. "
             "Writes: set, setmat, create, delete, duplicate, reparent, addcomp, rmcomp, apply, revert, select, refresh, menu, save, open, play. "
+            "Tests: test runs edit-mode tests (args: assembly, filter, all) and prints counts plus failures. "
             "Objects are addressed by path=<scene path> (inactive objects included) or asset=<.prefab> plus path= inside it. "
             "Examples: {command:'props', args:{path:'Avatar/Hoodie', component:'Toggle'}}; "
             "{command:'set', args:{path:'Avatar/Hoodie', component:'Transform', m_LocalPosition:'0,0.1,0'}} "
@@ -162,7 +164,7 @@ MCP_TOOLS = [
                 "command": {"type": "string", "description": "Command name, e.g. props, set, play."},
                 "args": {"type": "object", "description": "key=value arguments as an object, in order.", "additionalProperties": {"type": ["string", "number", "boolean"]}},
                 "max": {"type": "integer", "description": "Preview cap in characters (default 6000). The full answer stays on disk; its path is in the footer."},
-                "timeout": {"type": "number", "description": "Seconds to wait (default 30, menu 600)."},
+                "timeout": {"type": "number", "description": "Seconds to wait (default 30, menu and test 600)."},
             },
             "required": ["command"],
         },

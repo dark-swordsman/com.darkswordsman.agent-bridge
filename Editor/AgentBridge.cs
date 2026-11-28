@@ -5,6 +5,9 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
+// The optional `test` command (Editor/TestCommand/) registers itself into Commands.All.
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DarkSwordsman.AgentBridge.TestCommand")]
+
 namespace DarkSwordsman.AgentBridge
 {
     // Polls Temp/AgentBridge/in/ for *.req files and answers each one in Temp/AgentBridge/out/<id>.txt.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `test`: runs edit-mode tests synchronously and prints pass/fail counts plus failing tests (`assembly=`, `filter=`, `all=`, `limit=`). Needs `com.unity.test-framework` 1.1.3+; it lives in its own assembly so the core stays dependency-free. Refuses while scenes have unsaved changes, since the Test Runner would block on a save dialog. Waits up to 600 s by default.
+
 ## 0.3.1 (2026-10-31)
 
 - Windows: `Tools~/ub.cmd` launcher, which **Copy ub Path** now copies on Windows. Not yet confirmed on Windows ([#1](https://github.com/dark-swordsman/com.darkswordsman.agent-bridge/issues/1)).

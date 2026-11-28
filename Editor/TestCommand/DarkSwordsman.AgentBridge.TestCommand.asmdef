@@ -1,0 +1,12 @@
+{
+    "name": "DarkSwordsman.AgentBridge.TestCommand",
+    "rootNamespace": "DarkSwordsman.AgentBridge",
+    "references": ["DarkSwordsman.AgentBridge.Editor", "UnityEditor.TestRunner", "UnityEngine.TestRunner"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "autoReferenced": false,
+    "defineConstraints": ["AGENT_BRIDGE_TEST_FRAMEWORK"],
+    "versionDefines": [
+        { "name": "com.unity.test-framework", "expression": "1.1.3", "define": "AGENT_BRIDGE_TEST_FRAMEWORK" }
+    ]
+}

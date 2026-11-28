@@ -129,6 +129,20 @@ ub play [enter|exit|pause|resume]                        # alone, shows play mod
 - Scene edits are undoable, one Undo step per command (`ub menu item=Edit/Undo` works). They only dirty the scene until `save`. Edits with `asset=<.prefab>` or on plain assets, and `setmat`, save the asset immediately, so commit first.
 - Each write prints what changed (`old -> new`). Errors list what does exist: similar property paths, the components on the object, the types that fit a managed reference.
 
+## 🧪 Tests
+
+```
+ub test [assembly=<name>] [filter=<regex>] [all=0] [limit=50]  # edit-mode tests; counts, then failures
+    ub test
+    ub test assembly=MyPackage.Tests.Editor
+    ub test filter=Toggle all=1                          # all=1 lists passing tests too
+```
+
+- Needs the Test Framework package (`com.unity.test-framework` 1.1.3 or newer); without it, `test` answers with an error saying so.
+- Runs edit-mode tests synchronously, so the answer comes back when the run ends. Play mode tests reload the domain mid-run and aren't supported; run them from the Test Runner window.
+- Refuses while a scene has unsaved changes, because the Test Runner would block on a save dialog. `ub save` first, or discard the changes.
+- A package's tests only run when the package is listed under `"testables"` in the project's `Packages/manifest.json`.
+
 ## 🔌 MCP
 
 For clients without a shell, or if you prefer MCP tools, `ub mcp` serves the same commands as an MCP server over stdio. It has no dependencies; it's the same Python file. With Claude Code:
@@ -150,7 +164,7 @@ It deliberately exposes one generic tool rather than one per command, because ev
 - `path=` is a scene path whose first segment is a root object. With `asset=`, it's a path inside that prefab (empty means the root).
 - Quote any argument containing `[ ]` or spaces. zsh treats brackets as a glob pattern and fails.
 - `--max N` caps the printed preview (6000 characters by default). The full answer stays in `Temp/AgentBridge/out/`, so it can be grepped.
-- `--timeout S` defaults to 30 (600 for `menu`). Requests wait while Unity compiles or imports. A request nobody picked up is removed when it times out.
+- `--timeout S` defaults to 30 (600 for `menu` and `test`). Requests wait while Unity compiles or imports. A request nobody picked up is removed when it times out.
 - Exit codes:
   - 0: success
   - 1: `ERROR: …` answer
@@ -171,6 +185,7 @@ It deliberately exposes one generic tool rather than one per command, because ev
 These activate only when the package is present:
 
 - **VRCFury:** `component=Toggle` (or any feature type) matches VRCFury components by feature. `addcomp type=VRCFury feature=Toggle` creates one, and `set` reaches into feature content, including `new:<ActionType>` for action lists. This reads VRCFury's serialized `content` field; if a VRCFury update renames it, feature matching stops and plain type names keep working.
+- **Test Framework:** `test` runs edit-mode tests. It lives in its own assembly (`Editor/TestCommand/`), compiled only when `com.unity.test-framework` is installed.
 - **Poiyomi:** `material` flags locked shaders, `setmat` warns before editing one, and `mesh` names UV tiles the way Poiyomi's UDIM discard does.
 
 An extension point, so other packages can add their own commands without editing the core, is planned; see [issue #2](https://github.com/dark-swordsman/com.darkswordsman.agent-bridge/issues/2).
