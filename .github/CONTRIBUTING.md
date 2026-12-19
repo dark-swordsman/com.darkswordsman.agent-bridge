@@ -34,6 +34,7 @@ For anything bigger than a fix, open an issue first so we can agree on the shape
 | `Editor/AgentBridge.cs` | Polls `Temp/AgentBridge/in/`, dispatches, writes `out/`. `Args` parsing. |
 | `Editor/Commands.cs` | Read commands and shared helpers (path resolution, `Describe`, `Value`). |
 | `Editor/WriteCommands.cs` | Write commands and the `Edit` helper (Undo, prefab-asset load/save). |
+| `Editor/BuildCommands.cs` | `build`: player and AssetBundle builds through `BuildPipeline`, and launching the player. |
 | `Editor/TestCommand/` | The optional `test` command, in its own assembly that compiles only with `com.unity.test-framework`. |
 | `Tools~/ub` | CLI, `ub logs` (reads Editor.log) and `ub mcp` (stdio MCP server). |
 | `Documentation~/write-commands.md` | Design of the write commands. |
