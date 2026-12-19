@@ -29,6 +29,9 @@ namespace DarkSwordsman.AgentBridge
         static AgentBridge()
         {
             EditorApplication.update += Tick;
+            // ub looks for a modal dialog of this process when an answer is late (a dialog blocks every request).
+            Directory.CreateDirectory(Root);
+            File.WriteAllText(Path.Combine(Root, "editor.pid"), System.Diagnostics.Process.GetCurrentProcess().Id.ToString());
             Registry.Extensions.Count.ToString(); // scan for extensions now, so problems are logged at load
             AnswerLostRequests();
         }

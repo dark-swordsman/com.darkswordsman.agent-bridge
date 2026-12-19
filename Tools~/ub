@@ -13,7 +13,8 @@ Tests: test (edit mode, needs com.unity.test-framework).
 Builds: build player|bundles|run|status (active build target only), plus build providers.
 Extensions: `ub help` lists every command, including those other packages add with [UbCommand].
 Bare words after the command become action= and then sub= (`ub play enter`, `ub build vrchat test`).
-Slow commands tell ub how long to wait (menu and test 600 s, build 1800 s); --timeout overrides. See README.md.
+Slow commands tell ub how long to wait (menu and test 600 s, build 1800 s); --timeout overrides.
+If the editor sits on a modal dialog for 8 s while an answer is late, ub names it and exits 3 (Linux X11, Windows). See README.md.
 """
 import json
 import os
@@ -110,6 +111,81 @@ def logs_text(project, pattern=None, everything=False, stack=False, raw=False):
     return "\n".join(out) if out else "(no new console messages)"
 
 
+def modal_dialog(pid):
+    """Title of a modal dialog that process `pid` shows, or None (also when this platform can't tell).
+    Checked from here rather than inside Unity: an X error in the editor's process would end it."""
+    import ctypes as C
+    try:
+        if sys.platform == "win32":
+            u = C.windll.user32
+            found = []
+
+            def visit(h, _):
+                owner = C.c_ulong()
+                u.GetWindowThreadProcessId(h, C.byref(owner))
+                cls = C.create_unicode_buffer(64)
+                u.GetClassNameW(h, cls, 64)
+                # A message box is a #32770 dialog; leave out progress windows built from the same class.
+                if owner.value == pid and u.IsWindowVisible(h) and cls.value == "#32770" \
+                        and not u.FindWindowExW(h, None, "msctls_progress32", None):
+                    title = C.create_unicode_buffer(256)
+                    u.GetWindowTextW(h, title, 256)
+                    found.append(title.value or "(untitled)")
+                return not found
+            u.EnumWindows(C.WINFUNCTYPE(C.c_bool, C.c_void_p, C.c_void_p)(visit), None)
+            return found[0] if found else None
+        if sys.platform == "darwin" or not os.environ.get("DISPLAY"):
+            return None
+        # Unity's Linux dialogs are X11 windows of type DIALOG in state MODAL; its progress bars are MODAL but NORMAL.
+        X = C.CDLL("libX11.so.6")
+        X.XOpenDisplay.restype = C.c_void_p
+        X.XDefaultRootWindow.restype = C.c_ulong
+        X.XInternAtom.restype = C.c_ulong
+        on_error = C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(lambda d, e: 0)  # a window can close mid-query
+        X.XSetErrorHandler(on_error)
+        d = X.XOpenDisplay(None)
+        if not d:
+            return None
+        d = C.c_void_p(d)
+
+        def atom(name):
+            return C.c_ulong(X.XInternAtom(d, name.encode(), 0))
+
+        def prop(w, name):
+            typ, fmt, n, after = C.c_ulong(), C.c_int(), C.c_ulong(), C.c_ulong()
+            data = C.POINTER(C.c_ubyte)()
+            if X.XGetWindowProperty(d, C.c_ulong(w), atom(name), 0, 4096, 0, C.c_ulong(0), C.byref(typ), C.byref(fmt),
+                                    C.byref(n), C.byref(after), C.byref(data)) != 0 or not data:
+                return None
+            try:
+                if fmt.value == 8:
+                    return bytes(data[:n.value]).decode("utf-8", "replace")
+                return [C.cast(data, C.POINTER(C.c_ulong))[i] for i in range(n.value)]
+            finally:
+                X.XFree(data)
+        try:
+            dialog, modal = atom("_NET_WM_WINDOW_TYPE_DIALOG").value, atom("_NET_WM_STATE_MODAL").value
+            for w in prop(X.XDefaultRootWindow(d), "_NET_CLIENT_LIST") or []:
+                if (prop(w, "_NET_WM_PID") or [None])[0] == pid and dialog in (prop(w, "_NET_WM_WINDOW_TYPE") or []) \
+                        and modal in (prop(w, "_NET_WM_STATE") or []):
+                    return prop(w, "_NET_WM_NAME") or prop(w, "WM_NAME") or "(untitled)"
+            return None
+        finally:
+            X.XCloseDisplay(d)
+    except (OSError, AttributeError, ValueError, TypeError):
+        return None  # no libX11 or user32, or an odd window property: behave as if there's no dialog
+
+
+def editor_dialog(root):
+    """The open editor's modal dialog, if any. A dialog blocks the editor until a person answers it,
+    so nothing sent meanwhile gets an answer. The bridge writes the editor's pid at load."""
+    try:
+        pid = int(open(os.path.join(root, "editor.pid"), encoding="utf-8").read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+    return modal_dialog(pid)
+
+
 def request(project, cmd, pairs, timeout=None):
     """Send one command to Unity. Returns (exit code, text, path of the full answer or None).
     Without an explicit timeout, a slow command's out/<id>.wait (seconds, then the command) extends the wait."""
@@ -130,10 +206,25 @@ def request(project, cmd, pairs, timeout=None):
     out, wait = os.path.join(out_dir, rid + ".txt"), os.path.join(out_dir, rid + ".wait")
     deadline = time.time() + timeout
     extended = explicit
+    next_dialog_check, dialog_since = time.time() + 4, None
     while time.time() < deadline:
         if os.path.exists(out):
             text = open(out, encoding="utf-8").read()
             return (1 if text.startswith("ERROR:") else 0), text, out
+        if time.time() >= next_dialog_check:
+            # Unity answers within a tick unless it's busy, so only look for a dialog once it's late.
+            next_dialog_check = time.time() + 2
+            title = editor_dialog(root)
+            dialog_since = (dialog_since or time.time()) if title else None
+            # Give a person at the editor a moment to answer it before giving up on this call.
+            if title and time.time() - dialog_since >= 8:
+                try:
+                    os.remove(req)
+                    return 3, f'ub: Unity is showing a dialog, "{title}", and takes no requests until someone answers it in the editor', None
+                except FileNotFoundError:
+                    return 3, (f'ub: Unity is showing a dialog, "{title}", and {cmd} waits until someone answers it in the editor. '
+                               "It carries on after that, but its answer won't reach this call: "
+                               "check `ub build status` for a build, `ub logs` otherwise"), None
         if not extended and os.path.exists(wait):
             try:
                 secs = float(open(wait, encoding="utf-8").read().split()[0])
@@ -165,7 +256,8 @@ MCP_TOOLS = [
             "Tests: test runs edit-mode tests (args: assembly, filter, all) and prints counts plus failures. "
             "Builds: build with action player (scenes, out, dev, run, args), bundles (assets, out), run (args; relaunch the last player) "
             "or status; builds use the active build target and refuse while scenes are unsaved. Build providers from other packages: "
-            "{command:'build', args:{action:'<provider>', sub:'<step>'}}. "
+            "{command:'build', args:{action:'<provider>', sub:'<step>'}}; with no sub, a provider shows its status. "
+            "If the editor is stuck on a modal dialog (e.g. a build hook's prompt), the call returns naming it; a person must answer it in the editor. "
             "help lists every command, including extension commands other packages add. "
             "Objects are addressed by path=<scene path> (inactive objects included) or asset=<.prefab> plus path= inside it. "
             "Examples: {command:'props', args:{path:'Avatar/Hoodie', component:'Toggle'}}; "
