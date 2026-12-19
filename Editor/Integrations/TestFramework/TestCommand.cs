@@ -13,17 +13,12 @@ namespace DarkSwordsman.AgentBridge
 {
     // `test` runs edit-mode tests synchronously through the Test Framework's TestRunnerApi. It lives in its
     // own assembly, compiled only when com.unity.test-framework (1.1.3+, for synchronous runs) is installed,
-    // so the core keeps no dependencies. Without it, the placeholder in Commands.All answers instead.
-    [InitializeOnLoad]
+    // so the core keeps no dependencies, and registers itself like any extension command.
     internal static class TestCommand
     {
-        static TestCommand()
-        {
-            Commands.All["test"] = Test;
-        }
-
-        // test [mode=edit] [assembly=<name>] [filter=<regex on full test name>] [all=0] [limit=50]
-        private static string Test(Args a)
+        [UbCommand("test", Usage = "test [assembly=<name>] [filter=<regex on full test name>] [all=0] [limit=50]",
+            Description = "Runs edit-mode tests and prints pass/fail counts, then failures.", Timeout = 600)]
+        private static string Test(UbArgs a)
         {
             var mode = a.Get("mode", "edit");
             // Play mode runs reload the domain mid-run, which would drop the request.

@@ -31,18 +31,21 @@ For anything bigger than a fix, open an issue first so we can agree on the shape
 
 | Path | What |
 |---|---|
-| `Editor/AgentBridge.cs` | Polls `Temp/AgentBridge/in/`, dispatches, writes `out/`. `Args` parsing. |
+| `Editor/AgentBridge.cs` | Polls `Temp/AgentBridge/in/`, dispatches, writes `out/` (and `.wait` for slow commands), answers tasks when they complete. |
+| `Editor/Registry.cs` | Finds `[UbCommand]` and `[UbBuildProvider]` methods, resolves requests, `help`. |
+| `Editor/Api/` | The public extension API: `UbArgs`, the attributes, `UbTarget`, `UbEdit`, `UbBuild`/`UbBuildResult`, `IUbComponentNames`, `Ub`. |
 | `Editor/Commands.cs` | Read commands and shared helpers (path resolution, `Describe`, `Value`). |
-| `Editor/WriteCommands.cs` | Write commands and the `Edit` helper (Undo, prefab-asset load/save). |
+| `Editor/WriteCommands.cs` | Write commands. |
 | `Editor/BuildCommands.cs` | `build`: player and AssetBundle builds through `BuildPipeline`, and launching the player. |
-| `Editor/TestCommand/` | The optional `test` command, in its own assembly that compiles only with `com.unity.test-framework`. |
+| `Editor/Integrations/` | Optional integrations (VRCFury, Test Framework), each in its own assembly that compiles only when its package is installed. They use only the public API. |
 | `Tools~/ub` | CLI, `ub logs` (reads Editor.log) and `ub mcp` (stdio MCP server). |
 | `Documentation~/write-commands.md` | Design of the write commands. |
+| `Documentation~/extensions.md` | How other packages add commands, build providers and component names. |
 
 ## Adding a command
 
-1. Add one entry to `Commands.All` and one method that takes `Args` and returns text. A read goes in `Commands.cs` and a write in `WriteCommands.cs`.
-2. Writes go through `Edit.From(...)` and end with `e.Commit(...)`. That gives you Undo in scenes and load/save for `asset=<.prefab>`. Report what changed as `old -> new`.
+1. Add one entry to `Commands.All` and one method that takes `UbArgs` and returns text. A read goes in `Commands.cs` and a write in `WriteCommands.cs`. Support for another package goes in `Editor/Integrations/<Package>/` instead, as an extension (see `Documentation~/extensions.md`), so the core never depends on it.
+2. Writes go through `UbEdit.From(...)` and end with `e.Commit(...)`. That gives you Undo in scenes and load/save for `asset=<.prefab>`. Report what changed as `old -> new`.
 3. Add a usage line to the README, add the command to the lists in `ub`'s docstring and its MCP tool description, and add a CHANGELOG entry under **Unreleased**.
 
 ## Testing

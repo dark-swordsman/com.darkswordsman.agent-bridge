@@ -19,12 +19,13 @@ namespace DarkSwordsman.AgentBridge
     internal static partial class Commands
     {
         private static readonly HashSet<string> SetReserved = new HashSet<string> { "path", "asset", "component", "index", "sub" };
+        private static readonly HashSet<string> AddCompReserved = new HashSet<string> { "path", "asset", "type" };
         private static readonly HashSet<string> SetMatReserved = new HashSet<string> { "path", "asset", "slot" };
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-        // set path=|asset= component=<type, VRCFury feature or GameObject> [index=] <propertyPath>=<value> ...
+        // set path=|asset= component=<type, integration name or GameObject> [index=] <propertyPath>=<value> ...
         // set asset=<non-prefab asset> [sub=<sub-asset name>] <propertyPath>=<value> ...
-        private static string Set(Args a)
+        private static string Set(UbArgs a)
         {
             var asset = a.Get("asset");
             if (asset != null && !IsPrefab(asset))
@@ -41,7 +42,7 @@ namespace DarkSwordsman.AgentBridge
                 return result + $"saved {asset}\n";
             }
 
-            using (var e = Edit.From(a, "set"))
+            using (var e = UbEdit.From(a, "set"))
             {
                 var comp = a.Require("component");
                 Object target = comp == "GameObject" ? (Object)e.Object : PickComponent(e.Object, comp, a.Get("index"));
@@ -49,12 +50,14 @@ namespace DarkSwordsman.AgentBridge
             }
         }
 
-        private static string SetProps(Object target, Args a, Edit e)
+        private static string SetProps(Object target, UbArgs a, UbEdit e) => SetProps(target, a.Pairs.Where(kv => !SetReserved.Contains(kv.Key)), e);
+
+        private static string SetProps(Object target, IEnumerable<KeyValuePair<string, string>> pairs, UbEdit e)
         {
             var so = new SerializedObject(target);
             var undo = e == null || !e.IsAsset;
             var sb = new StringBuilder();
-            foreach (var kv in a.Pairs.Where(kv => !SetReserved.Contains(kv.Key)))
+            foreach (var kv in pairs)
             {
                 try
                 {
@@ -87,7 +90,7 @@ namespace DarkSwordsman.AgentBridge
             return hits.Count == 0 ? " Use `props` to list paths." : " Similar: " + string.Join(", ", hits);
         }
 
-        private static void Assign(SerializedProperty p, string v, Edit e)
+        private static void Assign(SerializedProperty p, string v, UbEdit e)
         {
             switch (p.propertyType)
             {
@@ -166,7 +169,7 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // null | Assets/x.mat | Assets/x.fbx :: Sub | Root/Child | ./Child (asset mode), each optionally ending in " (Type)".
-        private static Object ResolveRef(string v, Edit e, string expected)
+        private static Object ResolveRef(string v, UbEdit e, string expected)
         {
             if (v == "null") return null;
             var m = Regex.Match(v, @"^(.*) \(([\w.]+)\)$");
@@ -211,7 +214,7 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // setmat asset=<.mat> | path=<renderer> [slot=0]; then _Prop=<value> ...
-        private static string SetMaterial(Args a)
+        private static string SetMaterial(UbArgs a)
         {
             var mat = ResolveMaterial(a);
             var asset = AssetDatabase.GetAssetPath(mat);
@@ -245,9 +248,9 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // create [path=<parent>] | asset= [path=]; name= [prefab=<asset>]
-        private static string Create(Args a)
+        private static string Create(UbArgs a)
         {
-            using (var e = Edit.From(a, "create", pathOptional: true))
+            using (var e = UbEdit.From(a, "create", pathOptional: true))
             {
                 var parent = e.Object != null ? e.Object.transform : e.DefaultParent;
                 GameObject go;
@@ -269,9 +272,9 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // delete path=|asset=
-        private static string Delete(Args a)
+        private static string Delete(UbArgs a)
         {
-            using (var e = Edit.From(a, "delete"))
+            using (var e = UbEdit.From(a, "delete"))
             {
                 if (e.IsAsset && e.Object == e.Root) throw new ArgumentException("can't delete a prefab's root");
                 var path = e.PathOf(e.Object.transform);
@@ -282,9 +285,9 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // duplicate path=|asset= [name=]
-        private static string Duplicate(Args a)
+        private static string Duplicate(UbArgs a)
         {
-            using (var e = Edit.From(a, "duplicate"))
+            using (var e = UbEdit.From(a, "duplicate"))
             {
                 var src = e.Object;
                 if (e.IsAsset && src == e.Root) throw new ArgumentException("can't duplicate a prefab's root");
@@ -317,9 +320,9 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // reparent path=|asset= to=<new parent, empty for root> [keepworld=1] [sibling=<n>]
-        private static string Reparent(Args a)
+        private static string Reparent(UbArgs a)
         {
-            using (var e = Edit.From(a, "reparent"))
+            using (var e = UbEdit.From(a, "reparent"))
             {
                 var t = e.Object.transform;
                 if (e.IsAsset && e.Object == e.Root) throw new ArgumentException("can't reparent a prefab's root");
@@ -349,10 +352,10 @@ namespace DarkSwordsman.AgentBridge
             }
         }
 
-        // addcomp path=|asset= type=<Component type> [feature=<VRCFury feature>]
-        private static string AddComponent(Args a)
+        // addcomp path=|asset= type=<Component type> [<propertyPath>=<value> ...] — the pairs are set on the new component, as `set` would
+        private static string AddComponent(UbArgs a)
         {
-            using (var e = Edit.From(a, "addcomp"))
+            using (var e = UbEdit.From(a, "addcomp"))
             {
                 var name = a.Require("type");
                 var hits = TypeCache.GetTypesDerivedFrom<Component>().Where(t => !t.IsAbstract && (t.Name == name || t.FullName == name)).ToList();
@@ -360,21 +363,27 @@ namespace DarkSwordsman.AgentBridge
                 if (hits.Count > 1) throw new ArgumentException($"'{name}' is ambiguous: {string.Join(", ", hits.Select(t => t.FullName))}");
                 var c = e.IsAsset ? e.Object.AddComponent(hits[0]) : Undo.AddComponent(e.Object, hits[0]);
                 if (c == null) throw new InvalidOperationException($"Unity refused to add {name} (duplicate of a single-instance component?)");
-                if (a.Get("feature") is string feature)
+                var pairs = a.Pairs.Where(kv => !AddCompReserved.Contains(kv.Key)).ToList();
+                string set;
+                try
                 {
-                    var so = new SerializedObject(c);
-                    var content = so.FindProperty("content") ?? throw new ArgumentException($"{name} has no 'content' field for feature=");
-                    Assign(content, "new:" + feature, e);
-                    so.ApplyModifiedPropertiesWithoutUndo(); // the component was just created inside this undo group
+                    set = pairs.Count > 0 ? SetProps(c, pairs, e) : "";
                 }
-                return e.Commit($"added {Label(c)} to {e.PathOf(e.Object.transform)}\n");
+                catch
+                {
+                    // Don't leave a half-configured component behind.
+                    if (e.IsAsset) Object.DestroyImmediate(c);
+                    else Undo.DestroyObjectImmediate(c);
+                    throw;
+                }
+                return e.Commit($"added {Label(c)} to {e.PathOf(e.Object.transform)}\n{set}");
             }
         }
 
         // rmcomp path=|asset= component= [index=]
-        private static string RemoveComponent(Args a)
+        private static string RemoveComponent(UbArgs a)
         {
-            using (var e = Edit.From(a, "rmcomp"))
+            using (var e = UbEdit.From(a, "rmcomp"))
             {
                 var c = PickComponent(e.Object, a.Require("component"), a.Get("index"));
                 if (c is Transform) throw new ArgumentException("can't remove a Transform");
@@ -387,9 +396,9 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // apply|revert path=|asset= [component= [index=]] [prop=] [to=<asset>]
-        private static string ApplyOrRevert(Args a, bool apply)
+        private static string ApplyOrRevert(UbArgs a, bool apply)
         {
-            using (var e = Edit.From(a, apply ? "apply" : "revert"))
+            using (var e = UbEdit.From(a, apply ? "apply" : "revert"))
             {
                 var go = e.Object;
                 var addedGo = PrefabUtility.IsAddedGameObjectOverride(go); // an added object isn't "part of" the instance
@@ -457,7 +466,7 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // menu item=<menu path>
-        private static string RunMenu(Args a)
+        private static string RunMenu(UbArgs a)
         {
             var item = a.Require("item");
             if (!EditorApplication.ExecuteMenuItem(item)) throw new ArgumentException($"menu item '{item}' doesn't exist or is disabled (some need a selection: use `select` first)");
@@ -465,7 +474,7 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // save [scene=<path>]
-        private static string Save(Args a)
+        private static string Save(UbArgs a)
         {
             var sb = new StringBuilder();
             var only = a.Get("scene");
@@ -500,7 +509,7 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // open scene=<path> [additive=1] [force=1]
-        private static string Open(Args a)
+        private static string Open(UbArgs a)
         {
             var path = a.Require("scene");
             if (AssetDatabase.LoadAssetAtPath<SceneAsset>(path) == null) throw new ArgumentException($"no scene at {path}");
@@ -516,7 +525,7 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // play [action=status|enter|exit|pause|resume] — enter and exit take effect after this answer is written.
-        private static string Play(Args a)
+        private static string Play(UbArgs a)
         {
             var action = a.Get("action", "status");
             switch (action)
@@ -548,9 +557,9 @@ namespace DarkSwordsman.AgentBridge
             return dirty;
         }
 
-        private static bool IsPrefab(string asset) => asset.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase);
+        internal static bool IsPrefab(string asset) => asset.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase);
 
-        private static Component PickComponent(GameObject go, string name, string index)
+        internal static Component PickComponent(GameObject go, string name, string index)
         {
             var hits = go.GetComponents<Component>().Where(c => Matches(c, name)).ToList();
             if (hits.Count == 0) throw new ArgumentException($"no {name} on {go.name}. Has: {string.Join(", ", go.GetComponents<Component>().Select(Label))}");
@@ -559,79 +568,5 @@ namespace DarkSwordsman.AgentBridge
             return hits[0];
         }
 
-        // The object being written, in the open scene (with Undo) or inside a prefab asset's loaded contents.
-        private sealed class Edit : IDisposable
-        {
-            public GameObject Object;
-            public GameObject Root; // prefab contents root in asset mode
-            public bool IsAsset => Root != null;
-            private string _asset;
-            public string AssetPath => _asset;
-            private Scene _scene;
-            private int _group;
-
-            public static Edit From(Args a, string action, bool pathOptional = false)
-            {
-                var e = new Edit();
-                var asset = a.Get("asset");
-                if (asset == null)
-                {
-                    if (!(pathOptional && a.Get("path") == null)) e.Object = ResolveScenePath(a.Require("path"));
-                    var stage = PrefabStageUtility.GetCurrentPrefabStage();
-                    e._scene = e.Object != null ? e.Object.scene : stage != null ? stage.scene : SceneManager.GetActiveScene();
-                    Undo.IncrementCurrentGroup();
-                    Undo.SetCurrentGroupName("ub " + action);
-                    e._group = Undo.GetCurrentGroup();
-                    return e;
-                }
-                if (!IsPrefab(asset)) throw new ArgumentException($"{asset} is not a .prefab; only prefab assets can be edited this way");
-                if (AssetDatabase.LoadAssetAtPath<GameObject>(asset) == null) throw new ArgumentException($"no prefab at {asset}");
-                e._asset = asset;
-                e.Root = PrefabUtility.LoadPrefabContents(asset);
-                try
-                {
-                    e.Object = e.FindInAsset(a.Get("path", ""));
-                }
-                catch
-                {
-                    e.Dispose();
-                    throw;
-                }
-                return e;
-            }
-
-            // Where a parentless create or `to=` lands: the prefab root in asset mode or an open prefab stage, else the scene root.
-            public Transform DefaultParent => IsAsset ? Root.transform : PrefabStageUtility.GetCurrentPrefabStage()?.prefabContentsRoot.transform;
-
-            public GameObject FindInAsset(string path)
-            {
-                if (path.StartsWith("./")) path = path.Substring(2);
-                if (path == "" || path == ".") return Root;
-                var t = Root.transform.Find(path);
-                return t != null ? t.gameObject : throw new ArgumentException($"'{path}' not found inside {_asset}");
-            }
-
-            public string PathOf(Transform t) => IsAsset ? RelPath(Root.transform, t) : ScenePath(t);
-
-            public string Commit(string result)
-            {
-                if (IsAsset)
-                {
-                    PrefabUtility.SaveAsPrefabAsset(Root, _asset, out var ok);
-                    if (!ok) throw new InvalidOperationException($"saving {_asset} failed; see `ub logs`");
-                    return result + $"saved {_asset}\n";
-                }
-                Undo.CollapseUndoOperations(_group);
-                if (EditorApplication.isPlaying) return result + "WARNING: play mode; scene changes are discarded when it ends\n";
-                if (_scene.IsValid() && !EditorSceneManager.IsPreviewScene(_scene)) EditorSceneManager.MarkSceneDirty(_scene);
-                return result;
-            }
-
-            public void Dispose()
-            {
-                if (Root != null) PrefabUtility.UnloadPrefabContents(Root);
-                Root = null;
-            }
-        }
     }
 }

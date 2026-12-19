@@ -20,7 +20,7 @@ Goal: the bridge covers the edits agents actually make on avatar projects, so mc
 | `delete` | target | Deletes the object. |
 | `duplicate` | target `[name=]` | Duplicates the object next to the original. Prefab links are kept. |
 | `reparent` | target `to=<new parent path or "">` `[keepworld=0]` `[sibling=<n>]` | Moves the object under a new parent (`to=` empty moves it to the scene or prefab root). Keeps the world position unless `keepworld=0`. |
-| `addcomp` | target `type=<Component type>` `[feature=<VRCFury feature>]` | Adds a component. `feature=` also sets the new VRCFury component's `content` to that feature. |
+| `addcomp` | target `type=<Component type>` `[<propertyPath>=<value> …]` | Adds a component, then sets any property pairs on it the way `set` does (e.g. `content=new:Toggle` for a VRCFury feature). |
 | `rmcomp` | target `component=` `[index=]` | Removes a component. |
 | `apply` / `revert` | target `[component=]` `[prop=]` `[to=<asset>]` | Prefab overrides. On an instance root with no other arguments, the whole instance. On any other object, the overrides of that object and its components; with `component=`, that component (including an added component); with `prop=`, that one property. An added GameObject is applied or reverted as a whole. `apply` writes to the outermost prefab asset (as Unity's Overrides dropdown does) unless `to=` names another one in the chain. |
 | `menu` | `item=<menu path>` | Runs a menu item. Fails if the item doesn't exist or is disabled. The CLI's default timeout for `menu` is 600 s. |

@@ -1,0 +1,12 @@
+{
+    "name": "DarkSwordsman.AgentBridge.VRCFury",
+    "rootNamespace": "DarkSwordsman.AgentBridge",
+    "references": ["DarkSwordsman.AgentBridge.Editor"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "autoReferenced": false,
+    "defineConstraints": ["AGENT_BRIDGE_VRCFURY"],
+    "versionDefines": [
+        { "name": "com.vrcfury.vrcfury", "expression": "0.0.0", "define": "AGENT_BRIDGE_VRCFURY" }
+    ]
+}
