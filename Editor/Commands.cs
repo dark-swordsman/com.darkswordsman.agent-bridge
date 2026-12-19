@@ -12,13 +12,13 @@ using Object = UnityEngine.Object;
 
 namespace DarkSwordsman.AgentBridge
 {
-    // Each command takes Args and returns plain text. Objects are addressed either by a scene path
+    // Each command takes UbArgs and returns plain text. Objects are addressed either by a scene path
     // (path=Root/Child, inactive objects included) or by a prefab asset plus an optional path inside
     // it (asset=Assets/x.prefab path=Child/Sub). Everything in this file is read-only except refresh and
     // select; the write commands are in WriteCommands.cs.
     internal static partial class Commands
     {
-        internal static readonly Dictionary<string, Func<Args, string>> All = new Dictionary<string, Func<Args, string>>
+        internal static readonly Dictionary<string, Func<UbArgs, string>> All = new Dictionary<string, Func<UbArgs, string>>
         {
             ["ping"] = Ping,
             ["find"] = Find,
@@ -46,8 +46,7 @@ namespace DarkSwordsman.AgentBridge
             ["play"] = Play,
             // builds, in BuildCommands.cs
             ["build"] = Build,
-            // replaced by Editor/TestCommand/ when com.unity.test-framework is installed
-            ["test"] = a => throw new ArgumentException("test needs the Test Framework package (com.unity.test-framework 1.1.3 or newer)"),
+            ["help"] = Registry.Help,
         };
 
         private static readonly HashSet<string> NoiseProps = new HashSet<string>
@@ -56,7 +55,7 @@ namespace DarkSwordsman.AgentBridge
         };
 
         // ping
-        private static string Ping(Args a)
+        private static string Ping(UbArgs a)
         {
             var sb = new StringBuilder();
             sb.AppendLine($"unity={Application.unityVersion} project={System.IO.Path.GetDirectoryName(Application.dataPath)}");
@@ -72,8 +71,8 @@ namespace DarkSwordsman.AgentBridge
             return sb.ToString();
         }
 
-        // find name=<substring> [component=<type or VRCFury feature>] [limit=200]
-        private static string Find(Args a)
+        // find name=<substring> [component=<type or integration name>] [limit=200]
+        private static string Find(UbArgs a)
         {
             var name = a.Get("name", "");
             var comp = a.Get("component");
@@ -90,9 +89,9 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // hierarchy path=|asset= [depth=2] [components=1]
-        private static string Hierarchy(Args a)
+        private static string Hierarchy(UbArgs a)
         {
-            using (var t = Target.From(a))
+            using (var t = UbTarget.From(a))
             {
                 var depth = a.Int("depth", 2);
                 var comps = a.Bool("components", true);
@@ -115,9 +114,9 @@ namespace DarkSwordsman.AgentBridge
             }
         }
 
-        // props path=|asset= [component=<type or VRCFury feature>] [index=<n>] [filter=<substring of property path>] [limit=400]
+        // props path=|asset= [component=<type or integration name>] [index=<n>] [filter=<substring of property path>] [limit=400]
         // props asset=<non-prefab asset> [sub=<sub-asset name>] [filter=] [limit=] — the asset itself (.asset, .controller, …)
-        private static string Props(Args a)
+        private static string Props(UbArgs a)
         {
             var asset = a.Get("asset");
             if (asset != null && !(AssetDatabase.LoadMainAssetAtPath(asset) is GameObject))
@@ -129,7 +128,7 @@ namespace DarkSwordsman.AgentBridge
                 if (obj == null) throw new ArgumentException(sub == null ? $"no asset at {asset}" : $"no sub-asset '{sub}' in {asset}");
                 return PropsOf(new Object[] { obj }, a.Get("filter"), a.Int("limit", 400));
             }
-            using (var t = Target.From(a))
+            using (var t = UbTarget.From(a))
             {
                 var comp = a.Get("component");
                 var comps = t.Object.GetComponents<Component>().Where(c => c != null && (comp == null || Matches(c, comp))).ToList();
@@ -169,7 +168,7 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // material asset=<.mat> | path=<renderer object> [slot=0]; [prefix=_UDIM] [keywords=0]
-        private static string MaterialInfo(Args a)
+        private static string MaterialInfo(UbArgs a)
         {
             var mat = ResolveMaterial(a);
             var prefix = a.Get("prefix", "");
@@ -187,12 +186,12 @@ namespace DarkSwordsman.AgentBridge
             return sb.ToString();
         }
 
-        private static Material ResolveMaterial(Args a)
+        private static Material ResolveMaterial(UbArgs a)
         {
             var asset = a.Get("asset");
             if (asset != null && asset.EndsWith(".mat"))
                 return AssetDatabase.LoadAssetAtPath<Material>(asset) ?? throw new ArgumentException($"no material at {asset}");
-            using (var t = Target.From(a))
+            using (var t = UbTarget.From(a))
             {
                 var r = t.Object.GetComponent<Renderer>() ?? throw new ArgumentException($"{t.Object.name} has no Renderer");
                 var slot = a.Int("slot", 0);
@@ -213,9 +212,9 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // mesh path=|asset= [shapes=<substring>] — counts, UV tiles on the channel Poiyomi UDIM discard reads, blendshapes with the tiles they move, bones.
-        private static string MeshInfo(Args a)
+        private static string MeshInfo(UbArgs a)
         {
-            using (var t = Target.From(a))
+            using (var t = UbTarget.From(a))
             {
                 var smr = t.Object.GetComponent<SkinnedMeshRenderer>() ?? throw new ArgumentException($"{t.Object.name} has no SkinnedMeshRenderer");
                 var mesh = smr.sharedMesh ?? throw new ArgumentException("renderer has no mesh");
@@ -268,9 +267,9 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // overrides path=|asset= [filter=<substring of property path or target>] [limit=200] [defaults=0] — on a prefab instance root (outermost or nested).
-        private static string Overrides(Args a)
+        private static string Overrides(UbArgs a)
         {
-            using (var t = Target.From(a, loadContents: true))
+            using (var t = UbTarget.From(a, loadContents: true))
             {
                 var go = t.Object;
                 if (!PrefabUtility.IsAnyPrefabInstanceRoot(go)) return $"ERROR: {go.name} is not a prefab instance root";
@@ -307,7 +306,7 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // select path=<scene path> — works on inactive objects, for menu items that act on the selection.
-        private static string Select(Args a)
+        private static string Select(UbArgs a)
         {
             var go = ResolveScenePath(a.Require("path"));
             Selection.activeGameObject = go;
@@ -316,48 +315,14 @@ namespace DarkSwordsman.AgentBridge
 
         // --- helpers ---
 
-        private sealed class Target : IDisposable
-        {
-            public GameObject Object;
-            private GameObject _contentsRoot;
-
-            public static Target From(Args a, bool loadContents = false)
-            {
-                var asset = a.Get("asset");
-                var path = a.Get("path", "");
-                if (asset == null) return new Target { Object = ResolveScenePath(a.Require("path")) };
-
-                var t = new Target();
-                GameObject root;
-                if (loadContents)
-                    root = t._contentsRoot = PrefabUtility.LoadPrefabContents(asset);
-                else
-                    root = AssetDatabase.LoadAssetAtPath<GameObject>(asset) ?? throw new ArgumentException($"no prefab or model at {asset}");
-                var tr = path == "" || path == "." ? root.transform : root.transform.Find(path);
-                if (tr == null)
-                {
-                    t.Dispose();
-                    throw new ArgumentException($"'{path}' not found inside {asset}");
-                }
-                t.Object = tr.gameObject;
-                return t;
-            }
-
-            public void Dispose()
-            {
-                if (_contentsRoot != null) PrefabUtility.UnloadPrefabContents(_contentsRoot);
-                _contentsRoot = null;
-            }
-        }
-
-        private static IEnumerable<GameObject> SceneRoots()
+        internal static IEnumerable<GameObject> SceneRoots()
         {
             var stage = PrefabStageUtility.GetCurrentPrefabStage();
             if (stage != null) return new[] { stage.prefabContentsRoot };
             return Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Where(s => s.isLoaded).SelectMany(s => s.GetRootGameObjects());
         }
 
-        private static GameObject ResolveScenePath(string path)
+        internal static GameObject ResolveScenePath(string path)
         {
             var parts = path.Split(new[] { '/' }, 2);
             var roots = SceneRoots().Where(r => r.name == parts[0]).ToList();
@@ -370,30 +335,24 @@ namespace DarkSwordsman.AgentBridge
             throw new ArgumentException($"'{path}' not found (inactive objects are included)");
         }
 
-        private static bool Matches(Component c, string name)
+        // Integrations' component names (IUbComponentNames), created once per script load.
+        private static readonly IUbComponentNames[] Namers = TypeCache.GetTypesDerivedFrom<IUbComponentNames>()
+            .Where(t => !t.IsAbstract && !t.IsInterface && t.GetConstructor(Type.EmptyTypes) != null)
+            .Select(t => (IUbComponentNames)Activator.CreateInstance(t)).ToArray();
+
+        internal static bool Matches(Component c, string name)
         {
             if (c == null) return false;
-            var type = c.GetType().Name;
-            if (type == name) return true;
-            return type == "VRCFury" && FeatureType(c) == name;
+            return c.GetType().Name == name || Namers.Any(n => n.Matches(c, name));
         }
 
-        private static string FeatureType(Component c)
-        {
-            var p = new SerializedObject(c).FindProperty("content");
-            if (p == null || p.propertyType != SerializedPropertyType.ManagedReference) return null;
-            var full = p.managedReferenceFullTypename;
-            return string.IsNullOrEmpty(full) ? null : full.Substring(full.LastIndexOf('.') + 1);
-        }
-
-        // "SkinnedMeshRenderer", or "VRCFury:Toggle(Clothing/Sweatshirt)" for VRCFury features.
-        private static string Label(Component c)
+        // The type name, unless an integration names the component (e.g. "VRCFury:Toggle(Clothing/Sweatshirt)").
+        internal static string Label(Component c)
         {
             if (c == null) return "MissingScript";
-            var type = c.GetType().Name;
-            if (type != "VRCFury") return type;
-            var name = new SerializedObject(c).FindProperty("content.name");
-            return $"VRCFury:{FeatureType(c)}" + (name != null && name.propertyType == SerializedPropertyType.String && name.stringValue != "" ? $"({name.stringValue})" : "");
+            foreach (var n in Namers)
+                if (n.Label(c) is string label) return label;
+            return c.GetType().Name;
         }
 
         private static string Value(SerializedProperty p)
@@ -424,7 +383,7 @@ namespace DarkSwordsman.AgentBridge
             }
         }
 
-        private static string Describe(Object o)
+        internal static string Describe(Object o)
         {
             if (o is GameObject go && go.scene.IsValid()) return ScenePath(go.transform) + " (GameObject)";
             if (o is Component c && c.gameObject.scene.IsValid()) return ScenePath(c.transform) + $" ({c.GetType().Name})";
@@ -435,9 +394,9 @@ namespace DarkSwordsman.AgentBridge
             return AssetDatabase.IsSubAsset(o) ? $"{path} :: {o.name} ({o.GetType().Name})" : $"{path} ({o.GetType().Name})";
         }
 
-        private static string ScenePath(Transform t) => RelPath(null, t);
+        internal static string ScenePath(Transform t) => RelPath(null, t);
 
-        private static string RelPath(Transform root, Transform t)
+        internal static string RelPath(Transform root, Transform t)
         {
             if (t == null) return "null";
             if (t == root) return ".";

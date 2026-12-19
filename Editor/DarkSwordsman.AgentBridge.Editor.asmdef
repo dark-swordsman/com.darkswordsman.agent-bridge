@@ -4,5 +4,5 @@
     "references": [],
     "includePlatforms": ["Editor"],
     "excludePlatforms": [],
-    "autoReferenced": false
+    "autoReferenced": true
 }

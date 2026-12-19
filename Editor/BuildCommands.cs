@@ -17,12 +17,12 @@ namespace DarkSwordsman.AgentBridge
     internal static partial class Commands
     {
         private static readonly string BuildDir = Path.Combine(AgentBridge.Root, "build");
-        private static readonly string LastBuildFile = Path.Combine(BuildDir, "last.txt");
+        internal static readonly string LastBuildFile = Path.Combine(BuildDir, "last.txt");
         private static readonly string LastPlayerFile = Path.Combine(BuildDir, "player-path.txt");
         private static string ProjectDir => Path.GetDirectoryName(Application.dataPath);
 
         // build [status|player|bundles|run] ...
-        private static string Build(Args a)
+        private static string Build(UbArgs a)
         {
             var action = a.Get("action", "status");
             switch (action)
@@ -31,7 +31,7 @@ namespace DarkSwordsman.AgentBridge
                 case "player": return BuildPlayer(a);
                 case "bundles": return BuildBundles(a);
                 case "run": return RunLastPlayer(a);
-                default: throw new ArgumentException($"unknown action '{action}': status, player, bundles, run");
+                default: throw new ArgumentException($"unknown action '{action}': {string.Join(", ", Registry.BuiltInBuildActions.Concat(Registry.BuildProviders.Keys))}");
             }
         }
 
@@ -41,12 +41,13 @@ namespace DarkSwordsman.AgentBridge
             var sb = new StringBuilder();
             var profile = ActiveBuildProfile();
             sb.AppendLine($"target={EditorUserBuildSettings.activeBuildTarget}{(profile != null ? $" profile={profile}" : "")}");
+            if (Registry.BuildProviders.Count > 0) sb.AppendLine("providers: " + string.Join(", ", Registry.BuildProviders.Keys.OrderBy(k => k)) + " (ub help for usage)");
             sb.Append(File.Exists(LastBuildFile) ? "last build:\n" + File.ReadAllText(LastBuildFile) : "no build since Temp/ was last cleared\n");
             return sb.ToString();
         }
 
         // build player [target=<active target>] [scenes=<a.unity,b.unity>] [out=Builds/<target>/<product>] [dev=0] [run=0] [args=<player args>]
-        private static string BuildPlayer(Args a)
+        private static string BuildPlayer(UbArgs a)
         {
             var target = CheckCanBuild(a);
             var run = a.Bool("run", false);
@@ -78,7 +79,7 @@ namespace DarkSwordsman.AgentBridge
             var options = a.Bool("dev", false) ? BuildOptions.Development : BuildOptions.None;
             Directory.CreateDirectory(Path.GetDirectoryName(path));
 
-            var before = SnapshotFiles();
+            var before = UbBuild.SnapshotFiles();
             BuildReport report = null;
 #if UNITY_6000_0_OR_NEWER
             // A Unity 6 build profile carries its own scene list and settings, so build through it as the Build
@@ -104,27 +105,25 @@ namespace DarkSwordsman.AgentBridge
             }
 
             var s = report.summary;
-            var sb = new StringBuilder();
-            var ok = s.result == BuildResult.Succeeded;
-            // A failed incremental build can leave a partial player behind, so don't make it look usable.
-            sb.AppendLine($"result={s.result} target={target} time={s.totalTime.TotalSeconds:0.0}s{(ok ? " size=" + Bytes((long)s.totalSize) : "")} errors={s.totalErrors} warnings={s.totalWarnings}{(options == BuildOptions.Development ? " dev=1" : "")}");
-            sb.AppendLine("output: " + path + (ok ? "" : " (incomplete: the build failed)"));
-            if (ChangedFiles(before) is string changed) sb.AppendLine(changed);
-            sb.AppendLine($"scenes ({sceneSource}): " + (scenes.Length == 0 || sceneSource.StartsWith("build profile") ? "see the profile" : string.Join(", ", scenes.Take(10)) + (scenes.Length > 10 ? $", ... {scenes.Length - 10} more" : "")));
-            var reportFile = WriteBuildReport(report);
-            sb.AppendLine("report: " + reportFile);
-            var problems = report.steps.SelectMany(st => st.messages).Where(m => m.type == LogType.Error || m.type == LogType.Exception || m.type == LogType.Assert).ToList();
-            foreach (var m in problems.Take(10)) sb.AppendLine("error: " + m.content.Trim().Split('\n')[0]);
-            if (problems.Count > 10) sb.AppendLine($"... {problems.Count - 10} more errors in the report");
-
-            if (ok) File.WriteAllText(LastPlayerFile, path);
-            if (ok && run) sb.Append(Launch(path, a.Get("args")));
-            File.WriteAllText(LastBuildFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} build player\n{sb}");
-            return ok ? sb.ToString() : "ERROR: build " + sb;
+            var r = new UbBuildResult
+            {
+                Result = s.result.ToString(), Target = target, Time = s.totalTime, Output = path, FilesBefore = before,
+                Size = (long)s.totalSize, ErrorCount = s.totalErrors, WarningCount = s.totalWarnings,
+            };
+            if (options == BuildOptions.Development) r.Extra.Add("dev=1");
+            r.Lines.Add($"scenes ({sceneSource}): " + (scenes.Length == 0 || sceneSource.StartsWith("build profile") ? "see the profile" : string.Join(", ", scenes.Take(10)) + (scenes.Length > 10 ? $", ... {scenes.Length - 10} more" : "")));
+            r.Lines.Add("report: " + WriteBuildReport(report));
+            r.Errors.AddRange(report.steps.SelectMany(st => st.messages).Where(m => m.type == LogType.Error || m.type == LogType.Exception || m.type == LogType.Assert).Select(m => m.content));
+            if (r.Succeeded)
+            {
+                File.WriteAllText(LastPlayerFile, path);
+                if (run) r.Lines.Add(Launch(path, a.Get("args")).TrimEnd());
+            }
+            return r.Answer("player");
         }
 
         // build bundles [target=<active target>] [out=Builds/<target>/AssetBundles] [assets=<a.prefab,b.mat>]
-        private static string BuildBundles(Args a)
+        private static string BuildBundles(UbArgs a)
         {
             var target = CheckCanBuild(a);
             // Names whose assets were all deleted stay registered until "Remove Unused Names", and building one fails
@@ -162,34 +161,31 @@ namespace DarkSwordsman.AgentBridge
             if (all.Length == 0) throw new ArgumentException("no AssetBundles are defined; assign assets to a bundle in the Inspector's AssetBundle field first");
             var dir = FullPath(a.Get("out", $"Builds/{target}/AssetBundles"));
             Directory.CreateDirectory(dir);
-            var before = SnapshotFiles();
+            var before = UbBuild.SnapshotFiles();
             var watch = Stopwatch.StartNew();
             var manifest = BuildPipeline.BuildAssetBundles(dir, builds, BuildAssetBundleOptions.None, target);
             watch.Stop();
 
-            var sb = new StringBuilder();
+            var r = new UbBuildResult { Target = target, Time = watch.Elapsed, Output = dir, FilesBefore = before };
             if (manifest == null)
             {
-                sb.AppendLine($"result=Failed target={target} time={watch.Elapsed.TotalSeconds:0.0}s");
-                sb.AppendLine("output: " + dir + " (incomplete: the build failed)");
-                sb.AppendLine("Unity returned no manifest; check the console: ub logs -g error");
+                r.Result = "Failed";
+                r.Lines.Add("Unity returned no manifest; check the console: ub logs -g error");
             }
             else
             {
                 var bundles = manifest.GetAllAssetBundles();
                 var sizes = bundles.Select(b => new FileInfo(Path.Combine(dir, b))).Select(f => f.Exists ? f.Length : 0).ToArray();
-                sb.AppendLine($"result=Succeeded target={target} time={watch.Elapsed.TotalSeconds:0.0}s bundles={bundles.Length} size={Bytes(sizes.Sum())}");
-                sb.AppendLine("output: " + dir);
-                for (var i = 0; i < bundles.Length && i < 50; i++) sb.AppendLine($"bundle: {bundles[i]} ({Bytes(sizes[i])})");
-                if (bundles.Length > 50) sb.AppendLine($"... {bundles.Length - 50} more");
+                r.Size = sizes.Sum();
+                r.Extra.Add($"bundles={bundles.Length}");
+                for (var i = 0; i < bundles.Length && i < 50; i++) r.Lines.Add($"bundle: {bundles[i]} ({Bytes(sizes[i])})");
+                if (bundles.Length > 50) r.Lines.Add($"... {bundles.Length - 50} more");
             }
-            if (ChangedFiles(before) is string changed) sb.AppendLine(changed);
-            File.WriteAllText(LastBuildFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} build bundles\n{sb}");
-            return manifest != null ? sb.ToString() : "ERROR: build " + sb;
+            return r.Answer("bundles");
         }
 
         // build run [args=<player args>] — relaunches the last player built through `build player`
-        private static string RunLastPlayer(Args a)
+        private static string RunLastPlayer(UbArgs a)
         {
             if (!File.Exists(LastPlayerFile)) throw new ArgumentException("no player built since Temp/ was last cleared; `ub build player` first");
             return Launch(File.ReadAllText(LastPlayerFile).Trim(), a.Get("args"));
@@ -215,7 +211,7 @@ namespace DarkSwordsman.AgentBridge
 
         // The active build target, after checking that a build can start now. Building for another target
         // means switching platforms first, which reimports assets and reloads scripts, dropping this request.
-        private static BuildTarget CheckCanBuild(Args a)
+        internal static BuildTarget CheckCanBuild(UbArgs a)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new ArgumentException("exit play mode first (ub play exit)");
             if (BuildPipeline.isBuildingPlayer) throw new ArgumentException("a build is already running");
@@ -238,7 +234,7 @@ namespace DarkSwordsman.AgentBridge
 
         // Write times of the files under Assets/ and ProjectSettings/. Other packages' build hooks can change
         // settings or add files and only undo that after a successful build, so builds report what changed.
-        private static Dictionary<string, DateTime> SnapshotFiles()
+        internal static Dictionary<string, DateTime> SnapshotFiles()
         {
             var snap = new Dictionary<string, DateTime>();
             foreach (var dir in new[] { "Assets", "ProjectSettings" })
@@ -253,7 +249,7 @@ namespace DarkSwordsman.AgentBridge
 
         // "changed during build: ..." for files added, changed or deleted since the snapshot, or null. A new file's
         // .meta is left out of the list.
-        private static string ChangedFiles(Dictionary<string, DateTime> before)
+        internal static string ChangedFiles(Dictionary<string, DateTime> before)
         {
             var after = SnapshotFiles();
             var added = after.Keys.Where(k => !before.ContainsKey(k)).ToList();
@@ -314,7 +310,7 @@ namespace DarkSwordsman.AgentBridge
         // Relative paths are relative to the project folder.
         private static string FullPath(string path) => Path.GetFullPath(Path.Combine(ProjectDir, path));
 
-        private static string Bytes(long n) =>
+        internal static string Bytes(long n) =>
             n >= 1 << 30 ? $"{n / (double)(1 << 30):0.00} GB" : n >= 1 << 20 ? $"{n / (double)(1 << 20):0.0} MB" : n >= 1 << 10 ? $"{n / 1024.0:0.0} KB" : $"{n} B";
     }
 }

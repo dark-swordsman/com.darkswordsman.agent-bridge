@@ -31,9 +31,11 @@ The CLI is `Tools~/ub`, written in Python 3.7+ with no dependencies. **Tools > A
 
 ## 🔍 Reads
 
-Each command's general form comes first, with its examples indented below it. `<x>` is a value you fill in, `[key=value]` is optional and shows the default, and `a | b` means one or the other. `<target>` is `path=<scene path>`, or `asset=<prefab> [path=<child path>]` to work inside a prefab asset. `<type>` is a component type or a VRCFury feature name.
+Each command's general form comes first, with its examples indented below it. `<x>` is a value you fill in, `[key=value]` is optional and shows the default, and `a | b` means one or the other. `<target>` is `path=<scene path>`, or `asset=<prefab> [path=<child path>]` to work inside a prefab asset. `<type>` is a component type, or a name an integration adds (such as a VRCFury feature).
 
 ```
+ub help [<command>]                                      # every command, including extensions and build providers
+
 ub ping                                                  # Unity state, open scenes, selection
 
 ub find name=<substring> [component=<type>] [limit=200]  # scene paths, inactive objects included
@@ -92,8 +94,9 @@ ub duplicate <target> [name=<name>]
 ub reparent <target> to=<new parent path> [keepworld=1] [sibling=<n>]  # empty to= moves it to the root
     ub reparent path=Avatar/Props to=Avatar/Armature/Hips  # keeps world position unless keepworld=0
 
-ub addcomp <target> type=<component type> [feature=<VRCFury feature>]
-    ub addcomp path=Avatar/Props type=VRCFury feature=Toggle
+ub addcomp <target> type=<component type> [<propertyPath>=<value> ...]  # pairs are set on the new component, as `set` would
+    ub addcomp path=Avatar/Props type=BoxCollider m_IsTrigger=true
+    ub addcomp path=Avatar/Props type=VRCFury content=new:Toggle
 
 ub rmcomp <target> component=<type> [index=<n>]
     ub rmcomp path=Avatar/Props component=BoxCollider
@@ -158,6 +161,7 @@ ub build run [args=<player args>]                        # relaunch the last pla
 
 - Builds use Unity's `BuildPipeline` for the **active build target**. `target=` only confirms it: building for another platform means switching first, which reimports assets and reloads scripts and would drop the request. Switch in Build Settings (or your SDK's build panel), then build.
 - A build blocks the editor until it ends, so the answer comes back when the build finishes. `ub` waits up to 1800 s by default; raise it with `--timeout`.
+- Other packages can add build flows (for example an SDK's "Build & Test") as build providers: `ub build <provider> [<step>]`. `ub build` and `ub help` list them. See `Documentation~/extensions.md`.
 - Refuses while a scene has unsaved changes, because builds read scenes from disk. `ub save` first, or discard the changes.
 - Scenes come from `scenes=`, else the enabled scenes in Build Settings, else the open scenes. On Unity 6, an active build profile is built as the Build Profiles window would, with its own scene list, unless you pass `scenes=`.
 - Output paths are relative to the project. Add `Builds/` to your `.gitignore`.
@@ -186,7 +190,8 @@ It deliberately exposes one generic tool rather than one per command, because ev
 - `path=` is a scene path whose first segment is a root object. With `asset=`, it's a path inside that prefab (empty means the root).
 - Quote any argument containing `[ ]` or spaces. zsh treats brackets as a glob pattern and fails.
 - `--max N` caps the printed preview (6000 characters by default). The full answer stays in `Temp/AgentBridge/out/`, so it can be grepped.
-- `--timeout S` defaults to 30 (600 for `menu` and `test`, 1800 for `build`). Requests wait while Unity compiles or imports. A request nobody picked up is removed when it times out.
+- `--timeout S` defaults to 30. Slow commands extend it themselves when Unity picks them up (`menu` and `test` to 600, `build` to 1800, extensions as they declare); an explicit `--timeout` wins. Requests wait while Unity compiles or imports. A request nobody picked up is removed when it times out.
+- Bare words after the command become `action=` and then `sub=`: `ub play enter`, `ub build vrchat test`.
 - Exit codes:
   - 0: success
   - 1: `ERROR: …` answer
@@ -204,17 +209,41 @@ It deliberately exposes one generic tool rather than one per command, because ev
 
 ## 🧩 Integrations
 
-These activate only when the package is present:
+Each lives in `Editor/Integrations/` in its own assembly, compiled only when its package is installed, and plugs in through the same extension API other packages use:
 
-- **VRCFury:** `component=Toggle` (or any feature type) matches VRCFury components by feature. `addcomp type=VRCFury feature=Toggle` creates one, and `set` reaches into feature content, including `new:<ActionType>` for action lists. This reads VRCFury's serialized `content` field; if a VRCFury update renames it, feature matching stops and plain type names keep working.
-- **Test Framework:** `test` runs edit-mode tests. It lives in its own assembly (`Editor/TestCommand/`), compiled only when `com.unity.test-framework` is installed.
-- **Poiyomi:** `material` flags locked shaders, `setmat` warns before editing one, and `mesh` names UV tiles the way Poiyomi's UDIM discard does.
+- **VRCFury** (`com.vrcfury.vrcfury`): `component=Toggle` (or any feature type) matches VRCFury components by feature, and listings print `VRCFury:Toggle(<name>)`. `addcomp type=VRCFury content=new:Toggle` creates one, and `set` reaches into feature content, including `new:<ActionType>` for action lists. This reads VRCFury's serialized `content` field; if a VRCFury update renames it, feature matching stops and plain type names keep working.
+- **Test Framework** (`com.unity.test-framework` 1.1.3+): the `test` command.
 
-An extension point, so other packages can add their own commands without editing the core, is planned; see [issue #2](https://github.com/dark-swordsman/com.darkswordsman.agent-bridge/issues/2).
+Built into the core, with no dependency:
+
+- **Poiyomi:** `material` flags locked shaders, `setmat` warns before editing one, and `mesh` names UV tiles the way Poiyomi's UDIM discard does. These only read shader property names, so they do nothing on other shaders.
 
 ## 🛠️ Extending
 
-Add a read command in `Editor/Commands.cs`, or a write command in `Editor/WriteCommands.cs`. Each needs one entry in `Commands.All` and one method that takes `Args` and returns text. Write commands go through the `Edit` helper, which handles Undo, prefab-asset loading and saving. Throw `ArgumentException` for user errors; the message becomes the `ERROR:` line.
+Another package, or your project's own editor scripts, can add to `ub` without changing this package:
+
+- **Commands:** put `[UbCommand("my-command")]` on a `static string MyCommand(UbArgs a)`. Return `Task<string>` instead for work that finishes over later editor updates.
+- **Build providers:** put `[UbBuildProvider("my-sdk")]` on the same kind of method to add `ub build my-sdk [<step>]`.
+- **Component names:** implement `IUbComponentNames` to make `component=` match, and listings name, components the way VRCFury features work.
+
+```csharp
+using DarkSwordsman.AgentBridge;
+using UnityEngine;
+
+static class MyCommands
+{
+    [UbCommand("count-lights", Usage = "count-lights [path=<root>]", Description = "Counts lights under an object, or in the scene.")]
+    static string CountLights(UbArgs a)
+    {
+        if (a.Get("path") == null)
+            return $"{Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length} lights\n";
+        using (var t = UbTarget.From(a)) // path=, or asset= plus path=, like the built-ins
+            return $"{t.Object.GetComponentsInChildren<Light>(true).Length} lights under {Ub.ScenePath(t.Object.transform)}\n";
+    }
+}
+```
+
+The full guide, including writes (`UbEdit`), builds (`UbBuild`, `UbBuildResult`) and packaging an integration, is in `Documentation~/extensions.md`. The API is new and may still change before 1.0.
 
 ## 🤝 Contributing
 
