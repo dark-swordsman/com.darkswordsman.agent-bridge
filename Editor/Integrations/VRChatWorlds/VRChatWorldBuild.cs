@@ -159,9 +159,11 @@ namespace DarkSwordsman.AgentBridge
         // Where the SDK keeps the last built world bundle (the panel's Reload Last Build reads the same key).
         private static string LastBuildPath() => EditorPrefs.GetString("lastVRCPath", "");
 
-        // VRChat client logs (output_log_*.txt), where world and Udon output goes.
+        // VRChat client logs (output_log_*.txt), where world and Udon output goes. ~/.steam/steam usually links to
+        // ~/.local/share/Steam, so one log can turn up twice; its name (a timestamp) tells them apart.
         private static IEnumerable<string> ClientLogs() =>
-            ClientLogDirs().Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "output_log_*.txt"));
+            ClientLogDirs().Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "output_log_*.txt"))
+                .GroupBy(Path.GetFileName).Select(g => g.First());
 
         private static List<string> ClientLogDirs()
         {
