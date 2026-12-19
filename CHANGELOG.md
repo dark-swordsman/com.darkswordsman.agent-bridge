@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `build`: `build player` and `build bundles` build for the active target through `BuildPipeline` and print the result, output path, size and errors, with the full report in `Temp/AgentBridge/build/report.txt`. `build status` shows the last result, and `run=1` / `build run` start the player with extra arguments and print its PID and log path. On Unity 6, an active build profile is used. Lists files under `Assets/` and `ProjectSettings/` that changed during the build, since other packages' build hooks may not undo their changes after a failure. A failed build marks its output as incomplete and leaves out the size. Refuses while scenes have unsaved changes or when `target=` isn't the active target. Waits up to 1800 s by default.
 - `test`: runs edit-mode tests synchronously and prints pass/fail counts plus failing tests (`assembly=`, `filter=`, `all=`, `limit=`). Needs `com.unity.test-framework` 1.1.3+; it lives in its own assembly so the core stays dependency-free. Refuses while scenes have unsaved changes, since the Test Runner would block on a save dialog. Waits up to 600 s by default.
 
 ## 0.3.1 (2026-10-31)

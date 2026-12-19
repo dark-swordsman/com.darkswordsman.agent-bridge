@@ -143,6 +143,28 @@ ub test [assembly=<name>] [filter=<regex>] [all=0] [limit=50]  # edit-mode tests
 - Refuses while a scene has unsaved changes, because the Test Runner would block on a save dialog. `ub save` first, or discard the changes.
 - A package's tests only run when the package is listed under `"testables"` in the project's `Packages/manifest.json`.
 
+## 🏗️ Builds
+
+```
+ub build [status]                                        # active target (and Unity 6 build profile), last result
+ub build player [scenes=<a.unity,b.unity>] [out=Builds/<target>/<product>] [dev=0] [run=0] [args=<player args>]
+    ub build player
+    ub build player dev=1 run=1 args="-screen-width 1280 -screen-height 720"
+ub build bundles [assets=<a.prefab,b.mat>] [out=Builds/<target>/AssetBundles]  # all bundles, or the ones holding those assets
+    ub build bundles
+ub build run [args=<player args>]                        # relaunch the last player built with `build player`
+    ub build run args="-batchmode -nographics"
+```
+
+- Builds use Unity's `BuildPipeline` for the **active build target**. `target=` only confirms it: building for another platform means switching first, which reimports assets and reloads scripts and would drop the request. Switch in Build Settings (or your SDK's build panel), then build.
+- A build blocks the editor until it ends, so the answer comes back when the build finishes. `ub` waits up to 1800 s by default; raise it with `--timeout`.
+- Refuses while a scene has unsaved changes, because builds read scenes from disk. `ub save` first, or discard the changes.
+- Scenes come from `scenes=`, else the enabled scenes in Build Settings, else the open scenes. On Unity 6, an active build profile is built as the Build Profiles window would, with its own scene list, unless you pass `scenes=`.
+- Output paths are relative to the project. Add `Builds/` to your `.gitignore`.
+- The answer starts with one line, `result=Succeeded target=… time=… size=… errors=… warnings=…`, then the output path and up to 10 errors. A failed build leaves out `size=` and marks the output `(incomplete: the build failed)`, since an incremental build can leave a partial player on disk. The full report (every step and message) is in `Temp/AgentBridge/build/report.txt`, and `build status` repeats the last result.
+- Other packages' build hooks still run, and some only undo their changes when a build succeeds (XR Management, for example, can leave an entry in Player Settings' preloaded assets). So the answer lists files under `Assets/` and `ProjectSettings/` that changed during the build, as `changed during build: …`. Check `git status` when it appears.
+- `run=1` and `build run` start a desktop player with `-logFile Temp/AgentBridge/build/player.log` plus your `args=`, and print its PID, the full command line and the log path.
+
 ## 🔌 MCP
 
 For clients without a shell, or if you prefer MCP tools, `ub mcp` serves the same commands as an MCP server over stdio. It has no dependencies; it's the same Python file. With Claude Code:
@@ -164,7 +186,7 @@ It deliberately exposes one generic tool rather than one per command, because ev
 - `path=` is a scene path whose first segment is a root object. With `asset=`, it's a path inside that prefab (empty means the root).
 - Quote any argument containing `[ ]` or spaces. zsh treats brackets as a glob pattern and fails.
 - `--max N` caps the printed preview (6000 characters by default). The full answer stays in `Temp/AgentBridge/out/`, so it can be grepped.
-- `--timeout S` defaults to 30 (600 for `menu` and `test`). Requests wait while Unity compiles or imports. A request nobody picked up is removed when it times out.
+- `--timeout S` defaults to 30 (600 for `menu` and `test`, 1800 for `build`). Requests wait while Unity compiles or imports. A request nobody picked up is removed when it times out.
 - Exit codes:
   - 0: success
   - 1: `ERROR: …` answer

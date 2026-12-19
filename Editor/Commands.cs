@@ -44,6 +44,8 @@ namespace DarkSwordsman.AgentBridge
             ["save"] = Save,
             ["open"] = Open,
             ["play"] = Play,
+            // builds, in BuildCommands.cs
+            ["build"] = Build,
             // replaced by Editor/TestCommand/ when com.unity.test-framework is installed
             ["test"] = a => throw new ArgumentException("test needs the Test Framework package (com.unity.test-framework 1.1.3 or newer)"),
         };

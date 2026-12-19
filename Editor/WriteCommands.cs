@@ -507,9 +507,7 @@ namespace DarkSwordsman.AgentBridge
             var additive = a.Bool("additive", false);
             if (!a.Bool("force", false))
             {
-                var dirty = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Where(s => s.isDirty).Select(s => s.path == "" ? "(untitled)" : s.path).ToList();
-                var stage = PrefabStageUtility.GetCurrentPrefabStage();
-                if (stage != null && stage.scene.isDirty) dirty.Add(stage.assetPath + " (prefab stage)");
+                var dirty = DirtyScenes();
                 if (dirty.Count > 0 && !additive) throw new ArgumentException($"unsaved changes in {string.Join(", ", dirty)}; `save` first or pass force=1 to discard them");
             }
             StageUtility.GoToMainStage();
@@ -540,6 +538,15 @@ namespace DarkSwordsman.AgentBridge
         }
 
         // --- helpers ---
+
+        // Open scenes and the prefab stage with unsaved changes, by path.
+        private static List<string> DirtyScenes()
+        {
+            var dirty = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Where(s => s.isDirty).Select(s => s.path == "" ? "(untitled)" : s.path).ToList();
+            var stage = PrefabStageUtility.GetCurrentPrefabStage();
+            if (stage != null && stage.scene.isDirty) dirty.Add(stage.assetPath + " (prefab stage)");
+            return dirty;
+        }
 
         private static bool IsPrefab(string asset) => asset.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase);
 
