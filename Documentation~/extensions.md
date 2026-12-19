@@ -133,7 +133,7 @@ static async Task<string> Build(UbArgs a)
 ```
 
 - `UbBuild.CheckCanBuild(a)` applies the same refusals as `build player` and returns the active target.
-- `UbBuild.SnapshotFiles()` before the build, set as `FilesBefore`, makes the answer list files under `Assets/` and `ProjectSettings/` that the build changed. Other packages' build hooks don't always undo their changes when a build fails.
+- `UbBuild.SnapshotFiles()` before the build, set as `FilesBefore`, makes the answer list files under `Assets/` and `ProjectSettings/` that the build changed (by `git status` in a git repo, else by write time). Other packages' build hooks don't always undo their changes when a build fails.
 - `UbBuildResult.Answer(what)` formats the shared answer and records it for `ub build status`. The first line is always `result=<Succeeded|Failed|Cancelled> target=… time=…`, followed by `size=`, `errors=` and `warnings=` when you set them and any `Extra` key=value pairs. Then come `output:`, your `Lines` (a report path, a launched PID and log path, the arguments a client was started with) and the first ten `Errors`. A failed result answers as an `ERROR:`, so `ub` exits with 1, leaves out `size=` and marks the output incomplete.
 - Providers default to a 1800 s timeout. Most SDK build flows are asynchronous, which is what `Task<string>` is for.
 

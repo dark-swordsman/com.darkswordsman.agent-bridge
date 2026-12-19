@@ -19,11 +19,11 @@ namespace DarkSwordsman.AgentBridge
         public static UbFileSnapshot SnapshotFiles() => new UbFileSnapshot(Commands.SnapshotFiles());
     }
 
-    // Write times of the project's files at one moment; see UbBuild.SnapshotFiles.
+    // The state of the project's files at one moment (git status, or write times without git); see UbBuild.SnapshotFiles.
     public sealed class UbFileSnapshot
     {
-        internal readonly Dictionary<string, DateTime> Files;
-        internal UbFileSnapshot(Dictionary<string, DateTime> files) => Files = files;
+        internal readonly Commands.FileSnapshot Files;
+        internal UbFileSnapshot(Commands.FileSnapshot files) => Files = files;
     }
 
     // One build's outcome. Answer() formats it the way every ub build answers, and saves it for `ub build status`:

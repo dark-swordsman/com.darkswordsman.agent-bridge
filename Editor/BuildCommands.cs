@@ -232,33 +232,82 @@ namespace DarkSwordsman.AgentBridge
             return target;
         }
 
-        // Write times of the files under Assets/ and ProjectSettings/. Other packages' build hooks can change
-        // settings or add files and only undo that after a successful build, so builds report what changed.
-        internal static Dictionary<string, DateTime> SnapshotFiles()
+        // The state of the files under Assets/ and ProjectSettings/. Other packages' build hooks can change settings
+        // or add files and only undo that after a successful build, so builds report what changed. In a git repo
+        // this is `git status`, which compares content: builds (VRChat's, for one) rewrite many files unchanged.
+        // Without git it's write times, which over-report such rewrites.
+        internal sealed class FileSnapshot
         {
-            var snap = new Dictionary<string, DateTime>();
+            public HashSet<string> Git; // porcelain lines, or null when git isn't usable here
+            public Dictionary<string, DateTime> Times; // only without git
+        }
+
+        internal static FileSnapshot SnapshotFiles()
+        {
+            if (GitStatus() is HashSet<string> git) return new FileSnapshot { Git = git };
+            var times = new Dictionary<string, DateTime>();
             foreach (var dir in new[] { "Assets", "ProjectSettings" })
             {
                 var root = Path.Combine(ProjectDir, dir);
                 if (!Directory.Exists(root)) continue;
                 foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-                    snap[f.Substring(ProjectDir.Length + 1).Replace('\\', '/')] = File.GetLastWriteTimeUtc(f);
+                    times[f.Substring(ProjectDir.Length + 1).Replace('\\', '/')] = File.GetLastWriteTimeUtc(f);
             }
-            return snap;
+            return new FileSnapshot { Times = times };
+        }
+
+        // `git status --porcelain` lines for Assets/ and ProjectSettings/, or null without git or a repo.
+        private static HashSet<string> GitStatus()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo("git", "status --porcelain=v1 --untracked-files=all -- Assets ProjectSettings")
+                {
+                    WorkingDirectory = ProjectDir, UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardOutput = true, RedirectStandardError = true,
+                };
+                using (var p = Process.Start(psi))
+                {
+                    if (p == null) return null;
+                    var output = p.StandardOutput.ReadToEndAsync();
+                    p.StandardError.ReadToEndAsync();
+                    if (!p.WaitForExit(15000)) { p.Kill(); return null; }
+                    return p.ExitCode == 0 ? new HashSet<string>(output.Result.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 3)) : null;
+                }
+            }
+            catch (Exception)
+            {
+                return null; // git isn't installed or can't run
+            }
         }
 
         // "changed during build: ..." for files added, changed or deleted since the snapshot, or null. A new file's
-        // .meta is left out of the list.
-        internal static string ChangedFiles(Dictionary<string, DateTime> before)
+        // .meta is left out of the list. With git, a file that was already modified before the build and changes
+        // again keeps the same status line, so it isn't listed.
+        internal static string ChangedFiles(FileSnapshot before)
         {
             var after = SnapshotFiles();
-            var added = after.Keys.Where(k => !before.ContainsKey(k)).ToList();
-            var changed = after.Where(kv => before.TryGetValue(kv.Key, out var t) && t != kv.Value).Select(kv => kv.Key)
-                .Concat(added.Where(k => !(k.EndsWith(".meta") && added.Contains(k.Substring(0, k.Length - 5)))).Select(k => k + " (new)"))
-                .Concat(before.Keys.Where(k => !after.ContainsKey(k)).Select(k => k + " (deleted)"))
-                .OrderBy(k => k).ToList();
+            List<string> changed;
+            if (before.Git != null && after.Git != null)
+            {
+                var lines = after.Git.Except(before.Git).ToList();
+                var added = new HashSet<string>(lines.Where(l => l.StartsWith("??")).Select(l => l.Substring(3)));
+                changed = lines.Select(l => (code: l.Substring(0, 2), path: l.Substring(3)))
+                    .Where(x => !(x.code == "??" && x.path.EndsWith(".meta") && added.Contains(x.path.Substring(0, x.path.Length - 5))))
+                    .Select(x => x.path + (x.code == "??" ? " (new)" : x.code.Contains("D") ? " (deleted)" : ""))
+                    .OrderBy(k => k).ToList();
+            }
+            else if (before.Times != null && after.Times != null)
+            {
+                var added = after.Times.Keys.Where(k => !before.Times.ContainsKey(k)).ToList();
+                changed = after.Times.Where(kv => before.Times.TryGetValue(kv.Key, out var t) && t != kv.Value).Select(kv => kv.Key)
+                    .Concat(added.Where(k => !(k.EndsWith(".meta") && added.Contains(k.Substring(0, k.Length - 5)))).Select(k => k + " (new)"))
+                    .Concat(before.Times.Keys.Where(k => !after.Times.ContainsKey(k)).Select(k => k + " (deleted)"))
+                    .OrderBy(k => k).ToList();
+            }
+            else return null; // git came or went mid-build; nothing comparable
             if (changed.Count == 0) return null;
-            return "changed during build (build hooks may not have undone this; check git status): " +
+            return $"changed during build ({(after.Git != null ? "per git status" : "by write time")}; build hooks may not have undone this): " +
                 string.Join(", ", changed.Take(10)) + (changed.Count > 10 ? $", ... {changed.Count - 10} more" : "");
         }
 
