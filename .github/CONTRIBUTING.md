@@ -37,7 +37,7 @@ For anything bigger than a fix, open an issue first so we can agree on the shape
 | `Editor/Commands.cs` | Read commands and shared helpers (path resolution, `Describe`, `Value`). |
 | `Editor/WriteCommands.cs` | Write commands. |
 | `Editor/BuildCommands.cs` | `build`: player and AssetBundle builds through `BuildPipeline`, and launching the player. |
-| `Editor/Integrations/` | Optional integrations (VRCFury, Test Framework), each in its own assembly that compiles only when its package is installed. They use only the public API. |
+| `Editor/Integrations/` | Optional integrations (VRCFury, Test Framework, VRChat Worlds build provider), each in its own assembly that compiles only when its package is installed. They use only the public API. |
 | `Tools~/ub` | CLI, `ub logs` (reads Editor.log) and `ub mcp` (stdio MCP server). |
 | `Documentation~/write-commands.md` | Design of the write commands. |
 | `Documentation~/extensions.md` | How other packages add commands, build providers and component names. |

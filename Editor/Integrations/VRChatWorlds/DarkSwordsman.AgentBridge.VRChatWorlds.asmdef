@@ -1,0 +1,12 @@
+{
+    "name": "DarkSwordsman.AgentBridge.VRChatWorlds",
+    "rootNamespace": "DarkSwordsman.AgentBridge",
+    "references": ["DarkSwordsman.AgentBridge.Editor", "VRC.SDKBase.Editor", "VRC.SDK3.Editor"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "autoReferenced": false,
+    "defineConstraints": ["AGENT_BRIDGE_VRCHAT_WORLDS"],
+    "versionDefines": [
+        { "name": "com.vrchat.worlds", "expression": "3.10.0", "define": "AGENT_BRIDGE_VRCHAT_WORLDS" }
+    ]
+}

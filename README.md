@@ -213,6 +213,14 @@ Each lives in `Editor/Integrations/` in its own assembly, compiled only when its
 
 - **VRCFury** (`com.vrcfury.vrcfury`): `component=Toggle` (or any feature type) matches VRCFury components by feature, and listings print `VRCFury:Toggle(<name>)`. `addcomp type=VRCFury content=new:Toggle` creates one, and `set` reaches into feature content, including `new:<ActionType>` for action lists. This reads VRCFury's serialized `content` field; if a VRCFury update renames it, feature matching stops and plain type names keep working.
 - **Test Framework** (`com.unity.test-framework` 1.1.3+): the `test` command.
+- **VRChat Worlds SDK** (`com.vrchat.worlds` 3.10+): the `vrchat` build provider, which builds the open scene through the SDK's own flow, the way the SDK panel's buttons do. It never uploads.
+  ```
+  ub build vrchat [test|reload|last] [clients=<n>] [novr=0|1] [watch=0|1]
+      ub build vrchat test clients=2 novr=1 watch=1   # Build & Test: build, then launch 2 desktop clients that watch for rebuilds
+      ub build vrchat reload                          # Build & Reload: build; running clients started with watch=1 load it
+      ub build vrchat last                            # Test Last Build: launch clients with the last build
+  ```
+  `clients=`, `novr=` and `watch=` override the SDK panel's settings for that run only. The answer has the bundle path, the client settings it launched with, and the newest VRChat client log (on Linux, inside VRChat's Proton prefix), where world and Udon output goes. It opens the SDK control panel if needed, since the SDK only builds from there; you need to be signed in.
 
 Built into the core, with no dependency:
 

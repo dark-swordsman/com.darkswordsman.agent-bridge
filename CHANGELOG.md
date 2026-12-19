@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `build vrchat [test|reload|last]`: a build provider for the VRChat Worlds SDK (3.10+), in an optional integration assembly. It runs the SDK's Build & Test, Build & Reload and Test Last Build through its public builder API, with `clients=`, `novr=` and `watch=` overriding the panel's settings for one run, and reports the bundle path, launch settings and newest client log. It never uploads. Part of [#5](https://github.com/dark-swordsman/com.darkswordsman.agent-bridge/issues/5).
 - Extension API ([#2](https://github.com/dark-swordsman/com.darkswordsman.agent-bridge/issues/2)): other packages and project scripts can add commands with `[UbCommand]`, build flows with `[UbBuildProvider]` (`ub build <provider> [<step>]`) and component names with `IUbComponentNames`. Commands may return `Task<string>` and are answered when the task completes. `UbArgs`, `UbTarget`, `UbEdit`, `UbBuild`, `UbBuildResult` and `Ub` are public. See `Documentation~/extensions.md`. The API may still change before 1.0.
 - `help` lists every command, including extensions, build providers and integrations that aren't installed.
 - Slow commands now tell `ub` how long to wait (`out/<id>.wait`), so extensions can declare their own timeout; `--timeout` still overrides. If scripts reload before a task-based command finishes, it answers with an error instead of timing out.
