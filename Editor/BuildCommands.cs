@@ -78,6 +78,7 @@ namespace DarkSwordsman.AgentBridge
             var options = a.Bool("dev", false) ? BuildOptions.Development : BuildOptions.None;
             Directory.CreateDirectory(Path.GetDirectoryName(path));
 
+            var before = SnapshotFiles();
             BuildReport report = null;
 #if UNITY_6000_0_OR_NEWER
             // A Unity 6 build profile carries its own scene list and settings, so build through it as the Build
@@ -104,8 +105,11 @@ namespace DarkSwordsman.AgentBridge
 
             var s = report.summary;
             var sb = new StringBuilder();
-            sb.AppendLine($"result={s.result} target={target} time={s.totalTime.TotalSeconds:0.0}s size={Bytes((long)s.totalSize)} errors={s.totalErrors} warnings={s.totalWarnings}{(options == BuildOptions.Development ? " dev=1" : "")}");
-            sb.AppendLine("output: " + path);
+            var ok = s.result == BuildResult.Succeeded;
+            // A failed incremental build can leave a partial player behind, so don't make it look usable.
+            sb.AppendLine($"result={s.result} target={target} time={s.totalTime.TotalSeconds:0.0}s{(ok ? " size=" + Bytes((long)s.totalSize) : "")} errors={s.totalErrors} warnings={s.totalWarnings}{(options == BuildOptions.Development ? " dev=1" : "")}");
+            sb.AppendLine("output: " + path + (ok ? "" : " (incomplete: the build failed)"));
+            if (ChangedFiles(before) is string changed) sb.AppendLine(changed);
             sb.AppendLine($"scenes ({sceneSource}): " + (scenes.Length == 0 || sceneSource.StartsWith("build profile") ? "see the profile" : string.Join(", ", scenes.Take(10)) + (scenes.Length > 10 ? $", ... {scenes.Length - 10} more" : "")));
             var reportFile = WriteBuildReport(report);
             sb.AppendLine("report: " + reportFile);
@@ -113,7 +117,6 @@ namespace DarkSwordsman.AgentBridge
             foreach (var m in problems.Take(10)) sb.AppendLine("error: " + m.content.Trim().Split('\n')[0]);
             if (problems.Count > 10) sb.AppendLine($"... {problems.Count - 10} more errors in the report");
 
-            var ok = s.result == BuildResult.Succeeded;
             if (ok) File.WriteAllText(LastPlayerFile, path);
             if (ok && run) sb.Append(Launch(path, a.Get("args")));
             File.WriteAllText(LastBuildFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} build player\n{sb}");
@@ -127,7 +130,6 @@ namespace DarkSwordsman.AgentBridge
             // Names whose assets were all deleted stay registered until "Remove Unused Names", and building one fails
             // without a console message, so only bundles that still hold assets count.
             var all = AssetDatabase.GetAllAssetBundleNames().Where(n => AssetDatabase.GetAssetPathsFromAssetBundle(n).Length > 0).ToArray();
-            if (all.Length == 0) throw new ArgumentException("no AssetBundles are defined; assign assets to a bundle in the Inspector's AssetBundle field first");
 
             var names = all;
             var assetsArg = a.Get("assets");
@@ -138,7 +140,8 @@ namespace DarkSwordsman.AgentBridge
                 {
                     if (string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(asset))) throw new ArgumentException($"no asset at {asset}");
                     var name = AssetDatabase.GetImplicitAssetBundleName(asset);
-                    if (string.IsNullOrEmpty(name)) throw new ArgumentException($"{asset} isn't in an AssetBundle. Bundles: {string.Join(", ", all.Take(20))}");
+                    if (string.IsNullOrEmpty(name))
+                        throw new ArgumentException($"{asset} isn't in an AssetBundle; set one in the Inspector's AssetBundle field. " + (all.Length == 0 ? "No bundles are defined yet" : "Bundles: " + string.Join(", ", all.Take(20))));
                     var variant = AssetDatabase.GetImplicitAssetBundleVariantName(asset);
                     picked.Add(string.IsNullOrEmpty(variant) ? name : name + "." + variant);
                 }
@@ -156,8 +159,10 @@ namespace DarkSwordsman.AgentBridge
                 };
             }).ToArray();
 
+            if (all.Length == 0) throw new ArgumentException("no AssetBundles are defined; assign assets to a bundle in the Inspector's AssetBundle field first");
             var dir = FullPath(a.Get("out", $"Builds/{target}/AssetBundles"));
             Directory.CreateDirectory(dir);
+            var before = SnapshotFiles();
             var watch = Stopwatch.StartNew();
             var manifest = BuildPipeline.BuildAssetBundles(dir, builds, BuildAssetBundleOptions.None, target);
             watch.Stop();
@@ -166,7 +171,7 @@ namespace DarkSwordsman.AgentBridge
             if (manifest == null)
             {
                 sb.AppendLine($"result=Failed target={target} time={watch.Elapsed.TotalSeconds:0.0}s");
-                sb.AppendLine("output: " + dir);
+                sb.AppendLine("output: " + dir + " (incomplete: the build failed)");
                 sb.AppendLine("Unity returned no manifest; check the console: ub logs -g error");
             }
             else
@@ -178,6 +183,7 @@ namespace DarkSwordsman.AgentBridge
                 for (var i = 0; i < bundles.Length && i < 50; i++) sb.AppendLine($"bundle: {bundles[i]} ({Bytes(sizes[i])})");
                 if (bundles.Length > 50) sb.AppendLine($"... {bundles.Length - 50} more");
             }
+            if (ChangedFiles(before) is string changed) sb.AppendLine(changed);
             File.WriteAllText(LastBuildFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} build bundles\n{sb}");
             return manifest != null ? sb.ToString() : "ERROR: build " + sb;
         }
@@ -228,6 +234,36 @@ namespace DarkSwordsman.AgentBridge
             if (dirty.Count > 0)
                 throw new ArgumentException($"unsaved changes in {string.Join(", ", dirty)}. Builds read scenes from disk, so `ub save` first, or discard them with `ub open scene=<path> force=1`");
             return target;
+        }
+
+        // Write times of the files under Assets/ and ProjectSettings/. Other packages' build hooks can change
+        // settings or add files and only undo that after a successful build, so builds report what changed.
+        private static Dictionary<string, DateTime> SnapshotFiles()
+        {
+            var snap = new Dictionary<string, DateTime>();
+            foreach (var dir in new[] { "Assets", "ProjectSettings" })
+            {
+                var root = Path.Combine(ProjectDir, dir);
+                if (!Directory.Exists(root)) continue;
+                foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                    snap[f.Substring(ProjectDir.Length + 1).Replace('\\', '/')] = File.GetLastWriteTimeUtc(f);
+            }
+            return snap;
+        }
+
+        // "changed during build: ..." for files added, changed or deleted since the snapshot, or null. A new file's
+        // .meta is left out of the list.
+        private static string ChangedFiles(Dictionary<string, DateTime> before)
+        {
+            var after = SnapshotFiles();
+            var added = after.Keys.Where(k => !before.ContainsKey(k)).ToList();
+            var changed = after.Where(kv => before.TryGetValue(kv.Key, out var t) && t != kv.Value).Select(kv => kv.Key)
+                .Concat(added.Where(k => !(k.EndsWith(".meta") && added.Contains(k.Substring(0, k.Length - 5)))).Select(k => k + " (new)"))
+                .Concat(before.Keys.Where(k => !after.ContainsKey(k)).Select(k => k + " (deleted)"))
+                .OrderBy(k => k).ToList();
+            if (changed.Count == 0) return null;
+            return "changed during build (build hooks may not have undone this; check git status): " +
+                string.Join(", ", changed.Take(10)) + (changed.Count > 10 ? $", ... {changed.Count - 10} more" : "");
         }
 
         // Every step's duration and message, so agents can grep the whole report.

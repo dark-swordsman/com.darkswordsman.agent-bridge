@@ -161,8 +161,8 @@ ub build run [args=<player args>]                        # relaunch the last pla
 - Refuses while a scene has unsaved changes, because builds read scenes from disk. `ub save` first, or discard the changes.
 - Scenes come from `scenes=`, else the enabled scenes in Build Settings, else the open scenes. On Unity 6, an active build profile is built as the Build Profiles window would, with its own scene list, unless you pass `scenes=`.
 - Output paths are relative to the project. Add `Builds/` to your `.gitignore`.
-- The answer starts with one line, `result=Succeeded target=… time=… size=… errors=… warnings=…`, then the output path and up to 10 errors. The full report (every step and message) is in `Temp/AgentBridge/build/report.txt`, and `build status` repeats the last result.
-- Other packages' build hooks still run, and some only undo their changes when a build succeeds. After a failed build, check `git status`: for example, XR Management can leave an entry in Player Settings' preloaded assets.
+- The answer starts with one line, `result=Succeeded target=… time=… size=… errors=… warnings=…`, then the output path and up to 10 errors. A failed build leaves out `size=` and marks the output `(incomplete: the build failed)`, since an incremental build can leave a partial player on disk. The full report (every step and message) is in `Temp/AgentBridge/build/report.txt`, and `build status` repeats the last result.
+- Other packages' build hooks still run, and some only undo their changes when a build succeeds (XR Management, for example, can leave an entry in Player Settings' preloaded assets). So the answer lists files under `Assets/` and `ProjectSettings/` that changed during the build, as `changed during build: …`. Check `git status` when it appears.
 - `run=1` and `build run` start a desktop player with `-logFile Temp/AgentBridge/build/player.log` plus your `args=`, and print its PID, the full command line and the log path.
 
 ## 🔌 MCP
