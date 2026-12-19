@@ -192,11 +192,12 @@ It deliberately exposes one generic tool rather than one per command, because ev
 - `--max N` caps the printed preview (6000 characters by default). The full answer stays in `Temp/AgentBridge/out/`, so it can be grepped.
 - `--timeout S` defaults to 30. Slow commands extend it themselves when Unity picks them up (`menu` and `test` to 600, `build` to 1800, extensions as they declare); an explicit `--timeout` wins. Requests wait while Unity compiles or imports. A request nobody picked up is removed when it times out.
 - Bare words after the command become `action=` and then `sub=`: `ub play enter`, `ub build vrchat test`.
+- A modal dialog (a build hook's prompt, a save prompt) blocks the editor until a person answers it, and nothing gets an answer meanwhile. On Linux (X11) and Windows, when an answer is late and the editor has shown a dialog for 8 s, `ub` stops waiting and names it (exit code 3). A command that was already running carries on once someone answers; a build's result then shows in `ub build status`. Windows detection is untested so far; macOS has none.
 - Exit codes:
   - 0: success
   - 1: `ERROR: …` answer
   - 2: usage error
-  - 3: timeout
+  - 3: timeout, or the editor is stuck on a dialog
 
 ## 📝 Notes
 
@@ -213,6 +214,17 @@ Each lives in `Editor/Integrations/` in its own assembly, compiled only when its
 
 - **VRCFury** (`com.vrcfury.vrcfury`): `component=Toggle` (or any feature type) matches VRCFury components by feature, and listings print `VRCFury:Toggle(<name>)`. `addcomp type=VRCFury content=new:Toggle` creates one, and `set` reaches into feature content, including `new:<ActionType>` for action lists. This reads VRCFury's serialized `content` field; if a VRCFury update renames it, feature matching stops and plain type names keep working.
 - **Test Framework** (`com.unity.test-framework` 1.1.3+): the `test` command.
+- **VRChat Worlds SDK** (`com.vrchat.worlds` 3.10+): the `vrchat` build provider, which builds the open scene through the SDK's own flow, the way the SDK panel's buttons do. It never uploads.
+  ```
+  ub build vrchat [test|reload|last] [clients=<n>] [novr=0|1] [watch=0|1]
+      ub build vrchat                                 # no step: the panel's client settings and the last build; builds nothing
+      ub build vrchat test clients=2 novr=1 watch=1   # Build & Test: build, then launch 2 desktop clients that watch for rebuilds
+      ub build vrchat reload                          # Build & Reload: build; running clients started with watch=1 load it
+      ub build vrchat last                            # Test Last Build: launch clients with the last build
+  ```
+  `clients=`, `novr=` and `watch=` override the SDK panel's settings for that run only. The answer has the bundle path and the client settings. `test` and `last` wait up to 30 s for each client to write its log, so the count of clients that started and their log paths are this run's (VRChat client logs are where world and Udon output goes; on Linux they're inside VRChat's Proton prefix). `reload` names the newest log and how long ago it was written. A failed build adds the errors logged during it, and reports no output path unless it wrote one. It opens the SDK control panel if needed, since the SDK only builds from there; you need to be signed in.
+
+  Build hooks from other packages can prompt mid-build: VRWorld Toolkit asks about "Multiple Pipeline managers" when a scene has two scene descriptors. `ub` reports the dialog and stops waiting (see Options); someone has to answer it in the editor.
 
 Built into the core, with no dependency:
 
